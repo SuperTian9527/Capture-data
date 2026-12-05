@@ -1,0 +1,39 @@
+name: capture-auction
+
+on:
+  schedule:
+    - cron: "40 1 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: capture-auction
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 抓取竞价成交额
+        run: python tools/light_capture.py --out data/capture
+
+      - name: 提交结果
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/capture
+          if git diff --cached --quiet; then
+            echo "没有新数据，跳过提交"
+          else
+            git commit -m "capture: $(date -u +%Y-%m-%d)"
+            git push
+          fi
