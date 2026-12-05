@@ -1,5 +1,8 @@
 name: capture-auction
 
+# 每个工作日北京时间 09:40（UTC 01:40）跑一次，只抓集合竞价成交额。
+# GitHub 的定时任务不保证准点，通常延迟 5~30 分钟；09:30 的首根量柱在 09:31 后
+# 就固定了，所以 09:40 起跑足够，延迟到 10:10 也不影响数据。
 on:
   schedule:
     - cron: "40 1 * * 1-5"
@@ -22,9 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
