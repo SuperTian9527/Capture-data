@@ -3,18 +3,13 @@
 """轻量保底抓取：集合竞价成交额（腾讯行情）。
 
 只做一件事：抓上证指数 / 创业板指 / 科创综指 当日 09:30 首根分时的成交额，
-即集合竞价撮合量。数据源是腾讯公开接口，纯 GET、不需要签名，任何能上网的
-环境都能跑（GitHub Actions、云函数、手机 Termux 都行）。
+即集合竞价撮合量。纯 GET、不需要签名。
 
-用法：
-    python light_capture.py                 # 抓今天（北京时间）
-    python light_capture.py --date 2026-12-08
-    python light_capture.py --out data/capture
+输出（按月归档，一个月一个文件）：
+    <out>/<YYYY-MM>.json  {"2026-12-04": {"上证指数": 88.87, ...}}
+同一天重复跑内容一致时跳过，不产生提交。
 
-输出：
-    <out>/<日期>.json  {"date": "...", "captured_at": "...", "auction": {...}}
-
-返回码：0 = 成功或非交易日（跳过写入）；2 = 三个指数全部抓取失败。
+返回码：0 = 成功或非交易日；2 = 三个指数全部抓取失败。
 """
 
 from __future__ import annotations
@@ -40,7 +35,6 @@ API = "https://web.ifzq.gtimg.cn/appstock/app/day/query?code={code}"
 
 
 def beijing_today() -> str:
-    """按 UTC+8 取日期，避免 GitHub Runner（UTC）跨日。"""
     now = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=8)
     return now.strftime("%Y-%m-%d")
 
@@ -59,10 +53,9 @@ def fetch_json(url: str, retries: int = 3, timeout: int = 15) -> dict:
 
 
 def auction_amount(payload: dict, code: str, date: str) -> float | None:
-    """从 day/query 返回里取指定日期的 09:30 首根成交额（亿元）。"""
     node = (payload.get("data") or {}).get(code) or {}
     days = node.get("data") or []
-    if isinstance(days, dict):  # 兼容少数返回结构是 dict 的情况
+    if isinstance(days, dict):
         days = [{"date": k, "data": v} for k, v in days.items()]
     wanted = date.replace("-", "")
     for item in days:
@@ -80,7 +73,7 @@ def auction_amount(payload: dict, code: str, date: str) -> float | None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="抓取三大指数集合竞价成交额")
-    ap.add_argument("--date", default=None, help="日期 YYYY-MM-DD，默认按北京时间取今天")
+    ap.add_argument("--date", default=None, help="日期 YYYY-MM-DD，默认北京时间今天")
     ap.add_argument("--out", default=os.path.join("data", "capture"), help="输出目录")
     args = ap.parse_args(argv)
 
@@ -100,28 +93,36 @@ def main(argv: list[str] | None = None) -> int:
 
     ok = {k: v for k, v in result.items() if v is not None}
     if not ok:
-        # 三种指数都没拿到数据：区分"非交易日"与"真的失败了"
         not_trading = all("未找到当日" in (errors.get(name) or "") for name in result)
         if not_trading:
             print(f"[light_capture] {date} 非交易日（或尚未开盘），跳过写入")
             return 0
-        print(f"[light_capture] {date} 全部抓取失败（网络或接口异常），未写入", file=sys.stderr)
+        print(f"[light_capture] {date} 全部抓取失败，未写入", file=sys.stderr)
         for name, msg in errors.items():
             print(f"  ! {name}: {msg}", file=sys.stderr)
         return 2
 
-    doc = {
-        "date": date,
-        "captured_at": dt.datetime.now(dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
-        "auction": result,
-        "errors": errors,
-        "source": "tencent:web.ifzq.gtimg.cn/appstock/app/day/query",
-    }
-
+    month_key = date[:7]  # 2026-12
     os.makedirs(args.out, exist_ok=True)
-    path = os.path.join(args.out, f"{date}.json")
+    path = os.path.join(args.out, f"{month_key}.json")
+    book: dict = {}
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                book = loaded
+        except (OSError, ValueError):
+            book = {}
+
+    entry = {name: value for name, value in result.items() if value is not None}
+    if book.get(date) == entry:
+        print(f"[light_capture] {date} 与 {path} 已有记录一致，无需改动")
+        return 0
+
+    book[date] = entry
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=2)
+        json.dump({k: book[k] for k in sorted(book)}, fh, ensure_ascii=False, indent=2, sort_keys=False)
 
     print(f"[light_capture] {date} -> {path}")
     for name, _ in INDEXES:
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         for name, msg in errors.items():
             print(f"  ! {name}: {msg}", file=sys.stderr)
 
-    return 0 if ok else 2
+    return 0
 
 
 if __name__ == "__main__":
