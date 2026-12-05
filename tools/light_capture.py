@@ -99,7 +99,18 @@ def main(argv: list[str] | None = None) -> int:
             result[name] = None
             errors[name] = str(exc)
 
-    ok = {k: v for k, v in result.items() if v is not None}
+        ok = {k: v for k, v in result.items() if v is not None}
+    if not ok:
+        # 三种指数都没拿到数据：区分"非交易日"与"真的失败了"
+        not_trading = all("未找到当日" in (errors.get(name) or "") for name in result)
+        if not_trading:
+            print(f"[light_capture] {date} 非交易日（或尚未开盘），跳过写入")
+            return 0
+        print(f"[light_capture] {date} 全部抓取失败（网络或接口异常），未写入", file=sys.stderr)
+        for name, msg in errors.items():
+            print(f"  ! {name}: {msg}", file=sys.stderr)
+        return 2
+
     doc = {
         "date": date,
         "captured_at": dt.datetime.now(dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
