@@ -14,7 +14,7 @@
 输出：
     <out>/<日期>.json  {"date": "...", "captured_at": "...", "auction": {...}}
 
-返回码：0 表示成功（哪怕部分指数缺失）；2 表示全部失败。
+返回码：0 = 成功或非交易日（跳过写入）；2 = 三个指数全部抓取失败。
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ import json
 import os
 import sys
 import time
-import urllib.parse
 import urllib.request
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -99,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
             result[name] = None
             errors[name] = str(exc)
 
-        ok = {k: v for k, v in result.items() if v is not None}
+    ok = {k: v for k, v in result.items() if v is not None}
     if not ok:
         # 三种指数都没拿到数据：区分"非交易日"与"真的失败了"
         not_trading = all("未找到当日" in (errors.get(name) or "") for name in result)
