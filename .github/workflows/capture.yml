@@ -3,7 +3,12 @@ name: capture-auction
 on:
   schedule:
     - cron: "40 1 * * 1-5"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "日期 YYYY-MM-DD（留空 = 按北京时间取今天；只能补最近 5 个交易日）"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -24,12 +29,21 @@ jobs:
           python-version: "3.12"
 
       - name: 抓取竞价成交额
-        run: python tools/light_capture.py --out data/capture
+        run: |
+          if [ -n "${{ inputs.date }}" ]; then
+            python tools/light_capture.py --date "${{ inputs.date }}" --out data/capture
+          else
+            python tools/light_capture.py --out data/capture
+          fi
 
       - name: 提交结果
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ ! -d data/capture ]; then
+            echo "非交易日，没有新数据，跳过提交"
+            exit 0
+          fi
           git add data/capture
           if git diff --cached --quiet; then
             echo "没有新数据，跳过提交"
